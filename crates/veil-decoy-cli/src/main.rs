@@ -252,11 +252,20 @@ fn run_local_listener(
         match listener.accept() {
             Ok((mut stream, peer)) => {
                 let recv_start = Instant::now();
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    break;
+                }
                 let _ = stream.set_nonblocking(false);
-                let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                let _ = stream.set_read_timeout(Some(remaining.min(Duration::from_secs(2))));
                 let mut req_buf = Vec::with_capacity(4096);
                 let mut chunk = [0u8; 1024];
-                while req_buf.len() < 16_384 {
+                while req_buf.len() < 16_384 && Instant::now() < deadline {
+                    let rem = deadline.saturating_duration_since(Instant::now());
+                    if rem.is_zero() {
+                        break;
+                    }
+                    let _ = stream.set_read_timeout(Some(rem.min(Duration::from_secs(2))));
                     match stream.read(&mut chunk) {
                         Ok(0) => break,
                         Ok(n) => {
@@ -317,7 +326,7 @@ fn run_local_listener(
     }
 
     let matched_hit_count = hits.iter().filter(|h| h.token_matched).count();
-    let first_ttd_ms = hits.first().map(|h| h.ttd_ms);
+    let first_ttd_ms = hits.iter().find(|h| h.token_matched).map(|h| h.ttd_ms);
     let evidence = LocalTrapEvidence {
         schema_version: 1,
         tool: "veil-decoy".to_string(),
