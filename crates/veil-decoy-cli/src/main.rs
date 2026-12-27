@@ -238,22 +238,37 @@ fn run_local_listener(
         let tmp = rf.with_extension("tmp");
         fs::write(&tmp, format!("{armed_json}\n"))?;
         fs::rename(&tmp, rf)?;
+    } else {
+        eprintln!("{armed_json}");
     }
 
     let armed_instant = Instant::now();
     let deadline = armed_instant + Duration::from_secs(timeout_secs.max(1));
     let mut hits = Vec::new();
+    let mut matched_hits = 0usize;
     let target_hits = max_hits.max(1);
 
-    while hits.len() < target_hits && Instant::now() < deadline {
+    while matched_hits < target_hits && Instant::now() < deadline {
         match listener.accept() {
             Ok((mut stream, peer)) => {
                 let recv_start = Instant::now();
                 let _ = stream.set_nonblocking(false);
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-                let mut buf = [0u8; 4096];
-                let n = stream.read(&mut buf).unwrap_or(0);
-                let req_text = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let mut req_buf = Vec::with_capacity(4096);
+                let mut chunk = [0u8; 1024];
+                while req_buf.len() < 16_384 {
+                    match stream.read(&mut chunk) {
+                        Ok(0) => break,
+                        Ok(n) => {
+                            req_buf.extend_from_slice(&chunk[..n]);
+                            if req_buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                                break;
+                            }
+                        }
+                        Err(_) => break,
+                    }
+                }
+                let req_text = String::from_utf8_lossy(&req_buf).into_owned();
                 let first_line = req_text.lines().next().unwrap_or("");
                 let mut parts = first_line.split_whitespace();
                 let method = parts.next().unwrap_or("UNKNOWN").to_string();
@@ -267,6 +282,9 @@ fn run_local_listener(
                     }
                 }
                 let token_matched = path.contains(&token_id) || req_text.contains(&api_key);
+                if token_matched {
+                    matched_hits += 1;
+                }
                 let ttd_us = recv_start.elapsed().as_micros() as u64;
                 let ttd_ms = (ttd_us as f64) / 1000.0;
                 hits.push(TrapHit {
