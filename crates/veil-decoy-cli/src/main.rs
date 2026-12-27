@@ -120,6 +120,8 @@ struct TrapHit {
     hit_index: usize,
     detected_at: String,
     armed_to_trigger_ms: u64,
+    post_accept_processing_us: u64,
+    post_accept_processing_ms: f64,
     ttd_us: u64,
     ttd_ms: f64,
     remote_addr: String,
@@ -134,6 +136,7 @@ struct LocalTrapEvidence {
     schema_version: u32,
     tool: String,
     mode: String,
+    latency_scope: String,
     trap: ArmedTrap,
     triggered: bool,
     hit_count: usize,
@@ -300,6 +303,8 @@ fn run_local_listener(
                     hit_index: hits.len() + 1,
                     detected_at: chrono::Utc::now().to_rfc3339(),
                     armed_to_trigger_ms: armed_instant.elapsed().as_millis() as u64,
+                    post_accept_processing_us: ttd_us,
+                    post_accept_processing_ms: ttd_ms,
                     ttd_us,
                     ttd_ms,
                     remote_addr: peer.to_string(),
@@ -319,7 +324,7 @@ fn run_local_listener(
                 let _ = stream.flush();
             }
             Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(5));
+                std::thread::sleep(Duration::from_millis(1));
             }
             Err(_) => break,
         }
@@ -331,6 +336,7 @@ fn run_local_listener(
         schema_version: 1,
         tool: "veil-decoy".to_string(),
         mode: "local-listen".to_string(),
+        latency_scope: "post_accept_processing".to_string(),
         trap: armed,
         triggered: matched_hit_count > 0,
         hit_count: hits.len(),
