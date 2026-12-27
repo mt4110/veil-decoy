@@ -10,7 +10,7 @@ name = "veil-decoy"
 path = "src/main.rs"
 
 [dependencies]
-clap = { version = "4", features = ["derive"] }
+clap = { version = "4", features = ["derive", "env"] }
 uuid = { version = "1", features = ["v4"] }
 rand = "0.8"
 serde = { version = "1", features = ["derive"] }
